@@ -289,7 +289,8 @@ function jalOf(v){
 function parseMapIds(t){return new Set(t.split(/\r?\n/).map(l=>l.split(/[;\t,]/)[0].replace(/\D/g,'').padStart(4,'0')))}
 function parseMap(t){const m={};t.split(/\r?\n/).forEach(l=>{const p=l.split(/[;\t,]/);if(p.length>=2){const id=p[0].replace(/\D/g,'').padStart(4,'0');if(id!=='0000')m[id]=p.slice(1).join(' ').trim()}});return m}
 function caffId(c){const s=String(c??'');const m=s.match(/SO-?\s*(\d{2,})/i)||s.match(/(\d{3,})\s*$/);return m?m[1].padStart(4,'0'):''}
-function findCol(head,names){const h=head.map(x=>String(x??'').trim().toLowerCase());for(const n of names){const i=h.indexOf(n);if(i>=0)return i}return -1}
+const norm=x=>String(x??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
+function findCol(head,names){const h=head.map(norm);for(const n of names){const i=h.indexOf(n);if(i>=0)return i}return -1}
 
 function load(buf){
   $('err').textContent='';
@@ -300,8 +301,8 @@ function load(buf){
   const hi=aoa.findIndex(r=>r.some(c=>/^jalons?$/i.test(String(c??'').trim())));
   if(hi<0){$('err').textContent="Colonne « Jalons » introuvable dans la première feuille.";return}
   const head=aoa[hi];
-  const ci={poi:findCol(head,['poi','dossier']),jal:findCol(head,['jalons','jalon']),caff:findCol(head,['caff']),com:findCol(head,['comcre','coml','commentaire'])};
-  if(ci.poi<0||ci.caff<0){$('err').textContent="Colonnes « POI » ou « Caff » introuvables.";return}
+  const ci={poi:findCol(head,['poi','dossier']),jal:findCol(head,['jalons','jalon']),caff:findCol(head,['etudiant','caff']),com:findCol(head,['comcre','coml','commentaire'])};
+  if(ci.poi<0||ci.caff<0){$('err').textContent="Colonnes « POI » ou « Etudiant » (ancien « Caff ») introuvables.";return}
   const info={};
   const rawAoa=XLSX.utils.sheet_to_json(ws,{header:1,defval:null,raw:true});
   HEAD=head.map(h=>String(h??'').trim());
