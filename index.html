@@ -41,6 +41,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,#drop:focus-visi
 .fi{display:flex;flex-direction:column;text-align:right;font-size:13px;line-height:1.35}
 #fname{font-weight:600;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #fmeta{color:#9aa4ad}
+.xd0{display:flex;flex-direction:column;gap:5px;font-weight:600;font-size:13px;color:var(--mute);width:max-content;margin:clamp(20px,5vh,56px) auto -24px}
+.xd0 input{font:600 16px Inter,sans-serif;min-height:42px;padding:0 12px;border-radius:9px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
 .xd{display:flex;flex-direction:column;gap:2px;font-size:12px;color:#9aa4ad}
 .xd input{font:600 14px Inter,sans-serif;min-height:38px;padding:0 8px;border-radius:9px;border:1px solid #3a434b;background:transparent;color:#fff;color-scheme:dark}
 .ign{all:unset;cursor:pointer;color:#fff;text-decoration:underline;text-underline-offset:3px;font-size:13px;align-self:flex-end}
@@ -178,6 +180,7 @@ legend{font-weight:600;font-size:13px;color:var(--mute);margin-bottom:6px;paddin
 <input type="file" id="file" accept=".xlsx,.xls,.xlsm,.csv" hidden>
 
 <section id="empty" class="band"><div class="wrap">
+  <label class="xd0">Date de l'export<input type="date" id="xDate0" required></label>
   <div id="drop" tabindex="0" role="button" aria-label="Choisir ou déposer un fichier Excel">
     <svg width="132" height="104" viewBox="0 0 132 104" aria-hidden="true">
       <ellipse cx="66" cy="98" rx="50" ry="5" fill="currentColor" opacity=".08"/>
@@ -309,7 +312,7 @@ let mapText=store.get('caffMap')||DEFAULT_MAP;
 // ajoute à une liste déjà enregistrée les caff ajoutés depuis à la liste d'origine
 {const have=parseMapIds(mapText);const add=DEFAULT_MAP.split('\n').filter(l=>!have.has(l.split(';')[0]));if(add.length){mapText=mapText.trimEnd()+'\n'+add.join('\n');store.set('caffMap',mapText)}}
 let collapsed;try{collapsed=new Set(JSON.parse(store.get('collapsed')||'[]'))}catch(e){collapsed=new Set()}
-let HEAD=[],rows=[],current=store.get('jalon')||'',fileName='',fileDate=null,ignoredN=0,snapId='',baseMeta='',ignRows=[],lastBlocks={},lastLab='',Q='';
+let HEAD=[],rows=[],current=store.get('jalon')||'',fileName='',ignoredN=0,snapId='',baseMeta='',ignRows=[],lastBlocks={},lastLab='',Q='';
 
 // Jalon reconnu par son libellé (ex. « 06 - ATT APD » → APD), le numéro sert seulement à l'ordre des tuiles
 function jalOf(v){
@@ -363,11 +366,14 @@ function load(buf){
   $('showIgn').hidden=!ignored;$('showIgn').textContent=`Voir les ${ignored} dossier${ignored>1?'s':''} ignoré${ignored>1?'s':''}`;
   $('filebox').hidden=false;$('empty').hidden=true;$('app').hidden=false;
   render();
-  const d=fileDate||new Date(),p=n=>String(n).padStart(2,'0');
-  $('xDate').value=d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate());
+  // date de l'export : celle saisie sur l'écran d'accueil pour le premier fichier, sinon la date du jour (modifiable en haut)
+  $('xDate').value=/^\d{4}-\d{2}-\d{2}$/.test($('xDate0').value)&&!$('empty').dataset.used?$('xDate0').value:todayLocal();
+  $('empty').dataset.used='1';
   snapId='';saveSnap();
 }
 // Enregistre les indicateurs à la date de l'export choisie (une ligne par date d'export : la même date remplace la ligne)
+function todayLocal(){const d=new Date(),p=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())}
+$('xDate0').value=todayLocal();
 function saveSnap(){
   if(!window.HISTO||!rows.length)return;
   const id=$('xDate').value;if(!/^\d{4}-\d{2}-\d{2}$/.test(id))return;
@@ -516,7 +522,7 @@ $('mOpen').addEventListener('click',()=>{
 function save(wb,name){try{XLSX.writeFile(wb,name,{cellDates:true})}catch(e){$('err').textContent="Le téléchargement a été bloqué par le navigateur."}}
 
 // ---- Événements ----
-function pick(f){if(!f)return;fileName=f.name;fileDate=f.lastModified?new Date(f.lastModified):null;const rd=new FileReader();rd.onload=e=>load(new Uint8Array(e.target.result));rd.readAsArrayBuffer(f)}
+function pick(f){if(!f)return;fileName=f.name;const rd=new FileReader();rd.onload=e=>load(new Uint8Array(e.target.result));rd.readAsArrayBuffer(f)}
 const openFile=()=>$('file').click();
 $('drop').addEventListener('click',openFile);
 $('drop').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openFile()}});
