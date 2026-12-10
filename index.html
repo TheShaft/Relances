@@ -41,6 +41,9 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,#drop:focus-visi
 .fi{display:flex;flex-direction:column;text-align:right;font-size:13px;line-height:1.35}
 #fname{font-weight:600;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #fmeta{color:#9aa4ad}
+.ign{all:unset;cursor:pointer;color:#fff;text-decoration:underline;text-underline-offset:3px;font-size:13px;align-self:flex-end}
+.ign:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+#ignDlg{width:min(1000px,calc(100vw - 24px))}
 .ghost{background:transparent;color:#fff;border-color:#3a434b}
 .ghost:hover{border-color:#fff}
 .err{color:var(--red);font-weight:600;padding:10px max(4vw,14px) 0;max-width:1240px;margin:0 auto}
@@ -162,7 +165,7 @@ legend{font-weight:600;font-size:13px;color:var(--mute);margin-bottom:6px;paddin
     <div><b>Tri des dossiers</b><small>Suivi par jalon, société et caff</small></div>
   </div>
   <div class="filebox" id="filebox" hidden>
-    <div class="fi"><span id="fname"></span><span id="fmeta"></span></div>
+    <div class="fi"><span id="fname"></span><span id="fmeta"></span><button type="button" class="ign" id="showIgn" hidden></button></div>
     <button class="ghost" id="change">Changer de fichier</button>
   </div>
   <button class="ghost" id="openHisto">Historique</button>
@@ -236,6 +239,14 @@ legend{font-weight:600;font-size:13px;color:var(--mute);margin-bottom:6px;paddin
     <p class="meta">Téléchargez l'Excel puis joignez-le au mail : une messagerie ne permet pas de l'ajouter automatiquement. Votre signature Outlook s'ajoute comme d'habitude.</p>
   </form>
 </dialog>
+<dialog id="ignDlg" aria-labelledby="iTitle">
+  <form method="dialog" class="mf">
+    <header class="mh"><h2 id="iTitle">Dossiers ignorés</h2><button class="x" value="close" aria-label="Fermer"><svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></header>
+    <p class="meta">Dossiers du fichier écartés du tri : caff ENSIO, ou caff sans code (nom de personne à la place). Ils ne sont pas comptés dans les jalons.</p>
+    <div class="row"><button type="button" id="iXls"><svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v9m0 0-4-4m4 4 4-4M4 16h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Exporter en Excel</button></div>
+    <div id="iTab"></div>
+  </form>
+</dialog>
 <dialog id="histo" aria-labelledby="hTitle">
   <form method="dialog" class="mf">
     <header class="mh"><h2 id="hTitle">Historique des indicateurs</h2><button class="x" value="close" aria-label="Fermer"><svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></header>
@@ -295,7 +306,7 @@ let mapText=store.get('caffMap')||DEFAULT_MAP;
 // ajoute à une liste déjà enregistrée les caff ajoutés depuis à la liste d'origine
 {const have=parseMapIds(mapText);const add=DEFAULT_MAP.split('\n').filter(l=>!have.has(l.split(';')[0]));if(add.length){mapText=mapText.trimEnd()+'\n'+add.join('\n');store.set('caffMap',mapText)}}
 let collapsed;try{collapsed=new Set(JSON.parse(store.get('collapsed')||'[]'))}catch(e){collapsed=new Set()}
-let HEAD=[],rows=[],current=store.get('jalon')||'',fileName='',fileDate=null,ignoredN=0,lastBlocks={},lastLab='',Q='';
+let HEAD=[],rows=[],current=store.get('jalon')||'',fileName='',fileDate=null,ignoredN=0,ignRows=[],lastBlocks={},lastLab='',Q='';
 
 // Jalon reconnu par son libellé (ex. « 06 - ATT APD » → APD), le numéro sert seulement à l'ordre des tuiles
 function jalOf(v){
@@ -333,17 +344,20 @@ function load(buf){
   const keepCaff=r=>{const c=String(r[ci.caff]??'');return !!caffId(c)&&!/ENSIO/i.test(c)};
   const dossiers=aoa.slice(hi+1).map((r,i)=>[r,rawAoa[hi+1+i]||[]]).filter(([r])=>r[ci.poi]&&!isFooter(r));
   const ignored=ignoredN=dossiers.filter(([r])=>!keepCaff(r)).length;
-  rows=dossiers.filter(([r])=>keepCaff(r)).map(([r,raw])=>({
+  const mk=([r,raw])=>({
     raw,
     poi:String(r[ci.poi]).trim(),
     jal:(J=>{const o=info[J.k];if(!o||J.num<o.num)info[J.k]=J;return J.k})(jalOf(r[ci.jal])),
     caffRaw:String(r[ci.caff]??'').trim(),
     com:ci.com>=0?String(r[ci.com]??'').trim():''
-  }));
+  });
+  rows=dossiers.filter(([r])=>keepCaff(r)).map(mk);
+  ignRows=dossiers.filter(([r])=>!keepCaff(r)).map(([r,raw])=>({raw,poi:String(r[ci.poi]).trim(),jalLab:jalOf(r[ci.jal]).lab,caffRaw:String(r[ci.caff]??'').trim(),com:ci.com>=0?String(r[ci.com]??'').trim():''})).map(r=>({...r,why:/ENSIO/i.test(r.caffRaw)?'Caff ENSIO':r.caffRaw?'Caff sans code':'Caff vide'}));
   const order=Object.keys(KNOWN);
   JALONS=Object.values(info).sort((a,b)=>a.num-b.num||order.indexOf(a.k)-order.indexOf(b.k));
   $('fname').textContent=fileName;
-  $('fmeta').textContent=rows.length+' dossiers'+(ignored?` (${ignored} ignoré${ignored>1?'s':''})`:'')+' · chargé à '+new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});
+  $('fmeta').textContent=rows.length+' dossiers · chargé à '+new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});
+  $('showIgn').hidden=!ignored;$('showIgn').textContent=`Voir les ${ignored} dossier${ignored>1?'s':''} ignoré${ignored>1?'s':''}`;
   $('filebox').hidden=false;$('empty').hidden=true;$('app').hidden=false;
   render();
   if(window.HISTO&&rows.length){const w=HISTO.record(snapshot());$('fmeta').textContent+=w==='cloud'?' · indicateurs enregistrés':' · indicateurs enregistrés sur cet appareil'}
@@ -408,6 +422,24 @@ function render(){
       cs.map(b=>`<div class="cg"><div class="cl">${esc(b.lab||'Caff vide')}<span class="pill">${b.items.length}</span></div><table class="stack"><thead><tr><th>Dossier</th><th>Date COML</th><th>Statut</th><th>Détail</th></tr></thead><tbody>${b.items.map(row).join('')}</tbody></table></div>`).join('')+'</div></section>';
   }).join(''):`<div class="empty">${Q?'Aucun dossier ne correspond à la recherche.':'Aucun dossier pour ce jalon.'}</div>`;
 }
+
+// ---- Dossiers ignorés ----
+function showIgn(){
+  const rs=ignRows.slice().sort((a,b)=>a.why.localeCompare(b.why)||a.caffRaw.localeCompare(b.caffRaw));
+  $('iTitle').textContent=`Dossiers ignorés (${rs.length})`;
+  $('iTab').innerHTML=rs.length?`<table class="stack"><thead><tr><th>Dossier</th><th>Raison</th><th>Caff</th><th>Jalon</th><th>Date COML</th><th>Statut</th><th>Détail</th></tr></thead><tbody>${rs.map(r=>{
+    const c=parseCom(r.com)||{date:'',stat:'',det:''};
+    return `<tr><td class="d">${esc(r.poi)}</td><td class="st"><span class="chip">${esc(r.why)}</span></td><td>${esc(r.caffRaw||'—')}</td><td>${esc(r.jalLab)}</td><td class="dt">${esc(c.date)}</td><td>${esc(c.stat)}</td><td class="det">${esc(c.det)}</td></tr>`}).join('')}</tbody></table>`:'<div class="empty">Aucun dossier ignoré.</div>';
+  $('ignDlg').showModal();
+}
+$('showIgn').addEventListener('click',showIgn);
+$('iXls').addEventListener('click',()=>{
+  const data=[['Raison',...HEAD]];
+  ignRows.forEach(r=>data.push([r.why,...HEAD.map((_,i)=>fixDate(r.raw[i]??null))]));
+  const ws=XLSX.utils.aoa_to_sheet(data,{cellDates:true,dateNF:'dd/mm/yyyy'}),wb=XLSX.utils.book_new();
+  ws['!cols']=data[0].map((h,i)=>({wch:Math.min(60,Math.max(10,...data.map(r=>r[i] instanceof Date?10:String(r[i]??'').length))+2)}));
+  XLSX.utils.book_append_sheet(wb,ws,'Ignorés');save(wb,`Dossiers_ignores_${today()}.xlsx`);
+});
 
 // ---- Export Excel de relance ----
 const fixDate=v=>{if(!(v instanceof Date)||isNaN(v))return v;const d=new Date(v.getTime()+432e5);return new Date(d.getFullYear(),d.getMonth(),d.getDate())};

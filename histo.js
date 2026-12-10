@@ -131,19 +131,20 @@
     const rowsH = snaps.map((s, i) => {
       const c = counts(s, sel.value), p = snaps[i + 1] && counts(snaps[i + 1], sel.value);
       return `<tr><td class="d">${frDate(s.id)}<span class="age">${esc(s.file || "")}</span></td><td class="hn"><b>${c.total}</b>${delta(c.total, p && p.total)}</td>` +
+        (sel.value ? "" : `<td class="hn">${s.ignored ?? "—"}${s.ignored != null && snaps[i + 1] && snaps[i + 1].ignored != null ? delta(s.ignored, snaps[i + 1].ignored) : ""}</td>`) +
         J.map(j => { const v = c.n[j.k] || 0; return `<td class="hn">${v}${delta(v, p && (p.n[j.k] || 0))}</td>`; }).join("") +
         `<td><button type="button" class="hdel" data-id="${s.id}" aria-label="Supprimer le ${frDate(s.id)}">Supprimer</button></td></tr>`;
     }).join("");
-    $("hTab").innerHTML = `<div class="hscroll"><table><thead><tr><th>Dépôt</th><th>Total</th>${J.map(j => `<th>${esc(j.lab)}</th>`).join("")}<th></th></tr></thead><tbody>${rowsH}</tbody></table></div>`;
+    $("hTab").innerHTML = `<div class="hscroll"><table><thead><tr><th>Dépôt</th><th>Total</th>${sel.value ? "" : "<th>Ignorés</th>"}${J.map(j => `<th>${esc(j.lab)}</th>`).join("")}<th></th></tr></thead><tbody>${rowsH}</tbody></table></div>`;
   }
 
   function exportXls() {
     const snaps = list().slice().reverse(), J = cols(snaps), H = J.map(j => j.lab);
     const d = s => { const [y, m, j] = s.id.split("-"); return new Date(+y, m - 1, +j); };
-    const a = [["Date", "Fichier", "Total", ...H]], b = [["Date", "Société", "Total", ...H]], c = [["Date", "Caff", "Société", "Total", ...H]];
+    const a = [["Date", "Fichier", "Total", "Ignorés", ...H]], b = [["Date", "Société", "Total", ...H]], c = [["Date", "Caff", "Société", "Total", ...H]];
     const line = n => { const v = J.map(j => n[j.k] || 0); return [v.reduce((x, y) => x + y, 0), ...v]; };
     snaps.forEach(s => {
-      a.push([d(s), s.file || "", s.total, ...J.map(j => (s.jal || {})[j.k] || 0)]);
+      a.push([d(s), s.file || "", s.total, s.ignored ?? "", ...J.map(j => (s.jal || {})[j.k] || 0)]);
       Object.keys(s.soc || {}).sort((x, y) => x.localeCompare(y, "fr")).forEach(so => b.push([d(s), so, ...line(s.soc[so])]));
       Object.keys(s.caff || {}).sort().forEach(k => c.push([d(s), k, s.caff[k].soc, ...line(s.caff[k].n)]));
     });
