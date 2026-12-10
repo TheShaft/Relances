@@ -41,6 +41,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,#drop:focus-visi
 .fi{display:flex;flex-direction:column;text-align:right;font-size:13px;line-height:1.35}
 #fname{font-weight:600;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #fmeta{color:#9aa4ad}
+.xd{display:flex;flex-direction:column;gap:2px;font-size:12px;color:#9aa4ad}
+.xd input{font:600 14px Inter,sans-serif;min-height:38px;padding:0 8px;border-radius:9px;border:1px solid #3a434b;background:transparent;color:#fff;color-scheme:dark}
 .ign{all:unset;cursor:pointer;color:#fff;text-decoration:underline;text-underline-offset:3px;font-size:13px;align-self:flex-end}
 .ign:focus-visible{outline:3px solid var(--red);outline-offset:2px}
 #ignDlg{width:min(1000px,calc(100vw - 24px))}
@@ -166,6 +168,7 @@ legend{font-weight:600;font-size:13px;color:var(--mute);margin-bottom:6px;paddin
   </div>
   <div class="filebox" id="filebox" hidden>
     <div class="fi"><span id="fname"></span><span id="fmeta"></span><button type="button" class="ign" id="showIgn" hidden></button></div>
+    <label class="xd">Date de l'export<input type="date" id="xDate" required></label>
     <button class="ghost" id="change">Changer de fichier</button>
   </div>
   <button class="ghost" id="openHisto">Historique</button>
@@ -252,7 +255,7 @@ legend{font-weight:600;font-size:13px;color:var(--mute);margin-bottom:6px;paddin
     <header class="mh"><h2 id="hTitle">Historique des indicateurs</h2><button class="x" value="close" aria-label="Fermer"><svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></header>
     <div id="hAcc"></div>
     <div class="row"><select id="hSoc" aria-label="Société"></select><button type="button" id="hXls"><svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v9m0 0-4-4m4 4 4-4M4 16h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Exporter en Excel</button></div>
-    <p class="meta">Une ligne par jour de dépôt (le dernier fichier du jour remplace le précédent). ▲ / ▼ : écart avec le dépôt d'avant.</p>
+    <p class="meta">Une ligne par date d'export, choisie en haut de la page au dépôt du fichier (un nouveau dépôt à la même date remplace la ligne). ▲ / ▼ : écart avec le dépôt d'avant.</p>
     <div id="hTab"></div>
   </form>
 </dialog>
@@ -306,7 +309,7 @@ let mapText=store.get('caffMap')||DEFAULT_MAP;
 // ajoute à une liste déjà enregistrée les caff ajoutés depuis à la liste d'origine
 {const have=parseMapIds(mapText);const add=DEFAULT_MAP.split('\n').filter(l=>!have.has(l.split(';')[0]));if(add.length){mapText=mapText.trimEnd()+'\n'+add.join('\n');store.set('caffMap',mapText)}}
 let collapsed;try{collapsed=new Set(JSON.parse(store.get('collapsed')||'[]'))}catch(e){collapsed=new Set()}
-let HEAD=[],rows=[],current=store.get('jalon')||'',fileName='',fileDate=null,ignoredN=0,ignRows=[],lastBlocks={},lastLab='',Q='';
+let HEAD=[],rows=[],current=store.get('jalon')||'',fileName='',fileDate=null,ignoredN=0,snapId='',baseMeta='',ignRows=[],lastBlocks={},lastLab='',Q='';
 
 // Jalon reconnu par son libellé (ex. « 06 - ATT APD » → APD), le numéro sert seulement à l'ordre des tuiles
 function jalOf(v){
@@ -356,17 +359,28 @@ function load(buf){
   const order=Object.keys(KNOWN);
   JALONS=Object.values(info).sort((a,b)=>a.num-b.num||order.indexOf(a.k)-order.indexOf(b.k));
   $('fname').textContent=fileName;
-  $('fmeta').textContent=rows.length+' dossiers · chargé à '+new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});
+  baseMeta=rows.length+' dossiers · chargé à '+new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});$('fmeta').textContent=baseMeta;
   $('showIgn').hidden=!ignored;$('showIgn').textContent=`Voir les ${ignored} dossier${ignored>1?'s':''} ignoré${ignored>1?'s':''}`;
   $('filebox').hidden=false;$('empty').hidden=true;$('app').hidden=false;
   render();
-  if(window.HISTO&&rows.length){const w=HISTO.record(snapshot());$('fmeta').textContent+=w==='cloud'?' · indicateurs enregistrés':' · indicateurs enregistrés sur cet appareil'}
+  const d=fileDate||new Date(),p=n=>String(n).padStart(2,'0');
+  $('xDate').value=d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate());
+  snapId='';saveSnap();
 }
+// Enregistre les indicateurs à la date de l'export choisie (une ligne par date d'export : la même date remplace la ligne)
+function saveSnap(){
+  if(!window.HISTO||!rows.length)return;
+  const id=$('xDate').value;if(!/^\d{4}-\d{2}-\d{2}$/.test(id))return;
+  if(snapId&&snapId!==id)HISTO.remove(snapId);
+  snapId=id;const w=HISTO.record(snapshot(id));
+  $('fmeta').textContent=baseMeta+' · indicateurs enregistrés au '+id.split('-').reverse().join('/')+(w==='cloud'?'':' (sur cet appareil)');
+}
+$('xDate').addEventListener('change',saveSnap);
 
-// Instantané des indicateurs du fichier, daté du jour du fichier (date de téléchargement de l'export)
-function snapshot(){
-  const map=parseMap(mapText),d=fileDate||new Date(),p=n=>String(n).padStart(2,'0');
-  const s={id:d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate()),at:new Date().toISOString(),file:fileName,total:rows.length,ignored:ignoredN,
+// Instantané des indicateurs du fichier, à la date de l'export
+function snapshot(id){
+  const map=parseMap(mapText);
+  const s={id,at:new Date().toISOString(),file:fileName,total:rows.length,ignored:ignoredN,
     jalons:JALONS.map(j=>({k:j.k,lab:j.lab,num:j.num})),jal:{},soc:{},caff:{}};
   const inc=(o,k)=>{o[k]=(o[k]||0)+1};
   rows.forEach(r=>{const soc=map[caffId(r.caffRaw)]||'Non attribué',cl=caffLab(r)||'Caff vide';

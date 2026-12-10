@@ -72,7 +72,9 @@
 
   /* ---------- affichage ---------- */
   const list = () => Object.values(L.snaps).sort((a, b) => b.id.localeCompare(a.id));
-  const frDate = id => { const [y, m, d] = id.split("-"); return d + "/" + m + "/" + y; };
+  // id : AAAA-MM-JJ (anciens instantanés, un par jour) ou AAAA-MM-JJ_HHMMSS (un par fichier)
+  const idDate = id => { const [j, t = ""] = id.split("_"), [y, m, d] = j.split("-"); return new Date(+y, m - 1, +d, +t.slice(0, 2) || 0, +t.slice(2, 4) || 0, +t.slice(4, 6) || 0); };
+  const frDate = id => { const [j, t] = id.split("_"), [y, m, d] = j.split("-"); return d + "/" + m + "/" + y + (t ? " " + t.slice(0, 2) + "h" + t.slice(2, 4) : ""); };
   function cols(snaps) {
     const m = {};
     snaps.forEach(s => (s.jalons || []).forEach(j => { if (!m[j.k] || j.num < m[j.k].num) m[j.k] = j; }));
@@ -140,7 +142,7 @@
 
   function exportXls() {
     const snaps = list().slice().reverse(), J = cols(snaps), H = J.map(j => j.lab);
-    const d = s => { const [y, m, j] = s.id.split("-"); return new Date(+y, m - 1, +j); };
+    const d = s => idDate(s.id);
     const a = [["Date", "Fichier", "Total", "Ignorés", ...H]], b = [["Date", "Société", "Total", ...H]], c = [["Date", "Caff", "Société", "Total", ...H]];
     const line = n => { const v = J.map(j => n[j.k] || 0); return [v.reduce((x, y) => x + y, 0), ...v]; };
     snaps.forEach(s => {
@@ -150,8 +152,8 @@
     });
     const wb = XLSX.utils.book_new();
     [["Par jalon", a], ["Par société", b], ["Par caff", c]].forEach(([n, data]) => {
-      const ws = XLSX.utils.aoa_to_sheet(data, { cellDates: true, dateNF: "dd/mm/yyyy" });
-      ws["!cols"] = data[0].map((h, i) => ({ wch: Math.min(40, Math.max(10, ...data.map(r => r[i] instanceof Date ? 10 : String(r[i] ?? "").length)) + 2) }));
+      const ws = XLSX.utils.aoa_to_sheet(data, { cellDates: true, dateNF: "dd/mm/yyyy hh:mm" });
+      ws["!cols"] = data[0].map((h, i) => ({ wch: Math.min(40, Math.max(10, ...data.map(r => r[i] instanceof Date ? 16 : String(r[i] ?? "").length)) + 2) }));
       XLSX.utils.book_append_sheet(wb, ws, n);
     });
     try { XLSX.writeFile(wb, "Historique_indicateurs_" + new Date().toISOString().slice(0, 10) + ".xlsx", { cellDates: true }); } catch (e) {}
@@ -170,5 +172,5 @@
     paint();
   });
 
-  window.HISTO = { record };
+  window.HISTO = { record, remove };
 })();

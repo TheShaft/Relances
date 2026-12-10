@@ -8,7 +8,7 @@ La correspondance caff → société se modifie en bas de la page et reste enreg
 
 ## Historique des indicateurs
 
-À chaque fichier déposé, la page enregistre un instantané daté (jour de téléchargement du fichier) : nombre de dossiers par jalon, par société et par caff. Un seul instantané par jour, le dernier dépôt du jour remplace le précédent.
+À chaque fichier déposé, la page enregistre un instantané : nombre de dossiers par jalon, par société et par caff. Il est daté par le champ « Date de l’export » en haut de la page (prérempli avec la date du fichier, modifiable). Une ligne par date d’export : un nouveau dépôt à la même date remplace la ligne.
 
 Le bouton « Historique » affiche une ligne par dépôt avec l'écart par rapport au dépôt précédent, filtrable par société, exportable en Excel.
 
