@@ -42,6 +42,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,#drop:focus-visi
 #fname{font-weight:600;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #fmeta{color:#9aa4ad}
 .xd0{display:flex;flex-direction:column;gap:5px;font-weight:600;font-size:13px;color:var(--mute);width:max-content;margin:clamp(20px,5vh,56px) auto -24px}
+.back{text-align:center;margin:32px 0 -20px}
 .xd0 input{font:600 16px Inter,sans-serif;min-height:42px;padding:0 12px;border-radius:9px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
 .xd{display:flex;flex-direction:column;gap:2px;font-size:12px;color:#9aa4ad}
 .xd input{font:600 14px Inter,sans-serif;min-height:38px;padding:0 8px;border-radius:9px;border:1px solid #3a434b;background:transparent;color:#fff;color-scheme:dark}
@@ -181,6 +182,7 @@ legend{font-weight:600;font-size:13px;color:var(--mute);margin-bottom:6px;paddin
 
 <section id="empty" class="band"><div class="wrap">
   <label class="xd0">Date de l'export<input type="date" id="xDate0" required></label>
+  <p class="back" id="backBox" hidden><button type="button" id="backApp">Revenir au fichier en cours</button></p>
   <div id="drop" tabindex="0" role="button" aria-label="Choisir ou déposer un fichier Excel">
     <svg width="132" height="104" viewBox="0 0 132 104" aria-hidden="true">
       <ellipse cx="66" cy="98" rx="50" ry="5" fill="currentColor" opacity=".08"/>
@@ -364,24 +366,29 @@ function load(buf){
   $('fname').textContent=fileName;
   baseMeta=rows.length+' dossiers · chargé à '+new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});$('fmeta').textContent=baseMeta;
   $('showIgn').hidden=!ignored;$('showIgn').textContent=`Voir les ${ignored} dossier${ignored>1?'s':''} ignoré${ignored>1?'s':''}`;
-  $('filebox').hidden=false;$('empty').hidden=true;$('app').hidden=false;
+  $('filebox').hidden=false;$('empty').hidden=true;$('app').hidden=false;$('backBox').hidden=true;
   render();
-  // date de l'export : celle saisie sur l'écran d'accueil pour le premier fichier, sinon la date du jour (modifiable en haut)
-  $('xDate').value=/^\d{4}-\d{2}-\d{2}$/.test($('xDate0').value)&&!$('empty').dataset.used?$('xDate0').value:todayLocal();
-  $('empty').dataset.used='1';
+  // date de l'export : celle saisie sur l'écran d'accueil (modifiable ensuite en haut) ; l'accueil repart sur la date du jour pour le fichier suivant
+  $('xDate').value=okDate($('xDate0').value)?$('xDate0').value:todayLocal();
+  $('xDate0').value=todayLocal();
   snapId='';saveSnap();
 }
 // Enregistre les indicateurs à la date de l'export choisie (une ligne par date d'export : la même date remplace la ligne)
 function todayLocal(){const d=new Date(),p=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())}
 $('xDate0').value=todayLocal();
+const okDate=v=>/^\d{4}-\d{2}-\d{2}$/.test(v)&&+v.slice(0,4)>=2000&&+v.slice(0,4)<=2100;
 function saveSnap(){
+  clearTimeout(saveT);
   if(!window.HISTO||!rows.length)return;
-  const id=$('xDate').value;if(!/^\d{4}-\d{2}-\d{2}$/.test(id))return;
+  const id=$('xDate').value;if(!okDate(id)||id===snapId)return;
   if(snapId&&snapId!==id)HISTO.remove(snapId);
   snapId=id;const w=HISTO.record(snapshot(id));
   $('fmeta').textContent=baseMeta+' · indicateurs enregistrés au '+id.split('-').reverse().join('/')+(w==='cloud'?'':' (sur cet appareil)');
 }
-$('xDate').addEventListener('change',saveSnap);
+// pendant la saisie au clavier, la date passe par des valeurs intermédiaires : on attend la fin de la saisie
+let saveT=0;
+$('xDate').addEventListener('change',()=>{clearTimeout(saveT);saveT=setTimeout(saveSnap,1200)});
+$('xDate').addEventListener('blur',saveSnap);
 
 // Instantané des indicateurs du fichier, à la date de l'export
 function snapshot(id){
@@ -526,7 +533,8 @@ function pick(f){if(!f)return;fileName=f.name;const rd=new FileReader();rd.onloa
 const openFile=()=>$('file').click();
 $('drop').addEventListener('click',openFile);
 $('drop').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openFile()}});
-$('change').addEventListener('click',openFile);
+$('change').addEventListener('click',()=>{saveSnap();$('xDate0').value=todayLocal();$('app').hidden=true;$('filebox').hidden=true;$('empty').hidden=false;$('backBox').hidden=false;$('xDate0').focus();scrollTo(0,0)});
+$('backApp').addEventListener('click',()=>{$('app').hidden=false;$('filebox').hidden=false;$('empty').hidden=true});
 $('file').addEventListener('change',e=>{pick(e.target.files[0]);e.target.value=''});
 let dragN=0;
 document.addEventListener('dragenter',e=>{if(![...(e.dataTransfer?.types||[])].includes('Files'))return;e.preventDefault();dragN++;$('ov').hidden=false});
