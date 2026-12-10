@@ -8,8 +8,8 @@ La correspondance caff → société se modifie en bas de la page et reste enreg
 
 ## Historique des indicateurs
 
-À chaque fichier déposé, la page enregistre un instantané : nombre de dossiers par jalon, par société et par caff. Un instantané par fichier déposé, daté de son téléchargement (plusieurs par jour possibles) ; redéposer le même fichier remplace son instantané.
+À chaque fichier déposé, la page enregistre un instantané : nombre de dossiers par jalon, par société et par caff. Il est daté par le champ « Date de l’export » en haut de la page (prérempli avec la date du fichier, modifiable). Une ligne par date d’export : un nouveau dépôt à la même date remplace la ligne.
 
 Le bouton « Historique » affiche une ligne par dépôt avec l'écart par rapport au dépôt précédent, filtrable par société, exportable en Excel.
 
-Stockage : Firebase, même projet et même compte que Suivi-dossier (`users/<uid>/relancesHisto/<AAAA-MM-JJ_HHMMSS>`, couvert par les règles existantes), avec une copie dans le navigateur. Sans connexion, l'historique reste sur l'appareil et part dans Firebase à la prochaine connexion. Fichiers : `histo.js`, `firebase-config.js`.
+Stockage : Firebase, même projet et même compte que Suivi-dossier (`users/<uid>/relancesHisto/<AAAA-MM-JJ>`, couvert par les règles existantes), avec une copie dans le navigateur. Sans connexion, l'historique reste sur l'appareil et part dans Firebase à la prochaine connexion. Fichiers : `histo.js`, `firebase-config.js`.

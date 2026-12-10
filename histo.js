@@ -172,5 +172,5 @@
     paint();
   });
 
-  window.HISTO = { record };
+  window.HISTO = { record, remove };
 })();
