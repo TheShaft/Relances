@@ -252,7 +252,7 @@ legend{font-weight:600;font-size:13px;color:var(--mute);margin-bottom:6px;paddin
     <header class="mh"><h2 id="hTitle">Historique des indicateurs</h2><button class="x" value="close" aria-label="Fermer"><svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></header>
     <div id="hAcc"></div>
     <div class="row"><select id="hSoc" aria-label="Société"></select><button type="button" id="hXls"><svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v9m0 0-4-4m4 4 4-4M4 16h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Exporter en Excel</button></div>
-    <p class="meta">Une ligne par jour de dépôt (le dernier fichier du jour remplace le précédent). ▲ / ▼ : écart avec le dépôt d'avant.</p>
+    <p class="meta">Une ligne par fichier déposé (redéposer le même fichier remplace sa ligne). ▲ / ▼ : écart avec le dépôt d'avant.</p>
     <div id="hTab"></div>
   </form>
 </dialog>
@@ -363,10 +363,10 @@ function load(buf){
   if(window.HISTO&&rows.length){const w=HISTO.record(snapshot());$('fmeta').textContent+=w==='cloud'?' · indicateurs enregistrés':' · indicateurs enregistrés sur cet appareil'}
 }
 
-// Instantané des indicateurs du fichier, daté du jour du fichier (date de téléchargement de l'export)
+// Instantané des indicateurs du fichier, daté du fichier (date et heure de téléchargement de l'export) : un instantané par fichier, le même fichier redéposé remplace le sien
 function snapshot(){
   const map=parseMap(mapText),d=fileDate||new Date(),p=n=>String(n).padStart(2,'0');
-  const s={id:d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate()),at:new Date().toISOString(),file:fileName,total:rows.length,ignored:ignoredN,
+  const s={id:d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'_'+p(d.getHours())+p(d.getMinutes())+p(d.getSeconds()),at:new Date().toISOString(),file:fileName,total:rows.length,ignored:ignoredN,
     jalons:JALONS.map(j=>({k:j.k,lab:j.lab,num:j.num})),jal:{},soc:{},caff:{}};
   const inc=(o,k)=>{o[k]=(o[k]||0)+1};
   rows.forEach(r=>{const soc=map[caffId(r.caffRaw)]||'Non attribué',cl=caffLab(r)||'Caff vide';
