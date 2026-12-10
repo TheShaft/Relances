@@ -137,6 +137,15 @@ legend{font-weight:600;font-size:13px;color:var(--mute);margin-bottom:6px;paddin
 .f{display:flex;flex-direction:column;gap:5px;font-weight:600;font-size:13px;color:var(--mute)}
 .f input,.f textarea{font:16px/1.5 Inter,sans-serif;color:var(--ink);background:var(--soft);border:1px solid var(--line);border-radius:9px;padding:9px 11px;min-height:42px;margin:0}
 .f textarea{min-height:190px;resize:vertical}
+#histo{width:min(1100px,calc(100vw - 24px))}
+#hAcc input,#hSoc{font:16px Inter,sans-serif;min-height:42px;padding:0 12px;border-radius:9px;border:1px solid var(--line);background:var(--soft);color:var(--ink)}
+#hAcc .row{margin-top:6px}#hErr{color:var(--red);margin:6px 0 0}#hErr:empty{display:none}
+.hscroll{overflow-x:auto;border:1px solid var(--line);border-radius:12px}
+.hscroll th,.hscroll td{padding:8px 12px;white-space:nowrap}
+.hscroll td.hn{font-variant-numeric:tabular-nums}
+.hd{display:block;font-size:12px;color:var(--mute)}
+.hd.up{color:var(--red);font-weight:600}.hd.dn{color:light-dark(#1a7f45,#4cc283);font-weight:600}
+.hdel{min-height:34px;font-size:13px}
 .totop{position:fixed;right:max(18px,env(safe-area-inset-right));bottom:max(18px,env(safe-area-inset-bottom));z-index:15;min-height:48px;padding:0 16px;border-radius:999px;background:var(--ink);color:var(--panel);border-color:var(--ink);box-shadow:0 6px 18px rgba(15,20,25,.25)}
 .totop:hover{border-color:var(--red)}
 @media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}.aside{position:static}.slist{flex-direction:row;overflow-x:auto;max-height:none;padding-bottom:4px}.si{width:auto;flex:none;border:1px solid var(--line);grid-template-columns:auto auto}.si .meter{display:none}}
@@ -156,6 +165,7 @@ legend{font-weight:600;font-size:13px;color:var(--mute);margin-bottom:6px;paddin
     <div class="fi"><span id="fname"></span><span id="fmeta"></span></div>
     <button class="ghost" id="change">Changer de fichier</button>
   </div>
+  <button class="ghost" id="openHisto">Historique</button>
   <button class="ghost" id="openMap">Correspondances</button>
 </div></header>
 <div class="err" id="err" role="alert"></div>
@@ -226,9 +236,20 @@ legend{font-weight:600;font-size:13px;color:var(--mute);margin-bottom:6px;paddin
     <p class="meta">Téléchargez l'Excel puis joignez-le au mail : une messagerie ne permet pas de l'ajouter automatiquement. Votre signature Outlook s'ajoute comme d'habitude.</p>
   </form>
 </dialog>
+<dialog id="histo" aria-labelledby="hTitle">
+  <form method="dialog" class="mf">
+    <header class="mh"><h2 id="hTitle">Historique des indicateurs</h2><button class="x" value="close" aria-label="Fermer"><svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></header>
+    <div id="hAcc"></div>
+    <div class="row"><select id="hSoc" aria-label="Société"></select><button type="button" id="hXls"><svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v9m0 0-4-4m4 4 4-4M4 16h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Exporter en Excel</button></div>
+    <p class="meta">Une ligne par jour de dépôt (le dernier fichier du jour remplace le précédent). ▲ / ▼ : écart avec le dépôt d'avant.</p>
+    <div id="hTab"></div>
+  </form>
+</dialog>
 <div id="ov" hidden><div>Déposez le fichier pour le charger</div></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="firebase-config.js"></script>
+<script src="histo.js"></script>
 <script>
 {
 // Jalons connus : nom de tuile et nom utilisé dans le mail. Les autres jalons du fichier ont leur propre tuile automatiquement.
@@ -274,7 +295,7 @@ let mapText=store.get('caffMap')||DEFAULT_MAP;
 // ajoute à une liste déjà enregistrée les caff ajoutés depuis à la liste d'origine
 {const have=parseMapIds(mapText);const add=DEFAULT_MAP.split('\n').filter(l=>!have.has(l.split(';')[0]));if(add.length){mapText=mapText.trimEnd()+'\n'+add.join('\n');store.set('caffMap',mapText)}}
 let collapsed;try{collapsed=new Set(JSON.parse(store.get('collapsed')||'[]'))}catch(e){collapsed=new Set()}
-let HEAD=[],rows=[],current=store.get('jalon')||'',fileName='',lastBlocks={},lastLab='',Q='';
+let HEAD=[],rows=[],current=store.get('jalon')||'',fileName='',fileDate=null,ignoredN=0,lastBlocks={},lastLab='',Q='';
 
 // Jalon reconnu par son libellé (ex. « 06 - ATT APD » → APD), le numéro sert seulement à l'ordre des tuiles
 function jalOf(v){
@@ -311,7 +332,7 @@ function load(buf){
   // ignore les caff ENSIO et les caff sans code (nom de personne à la place)
   const keepCaff=r=>{const c=String(r[ci.caff]??'');return !!caffId(c)&&!/ENSIO/i.test(c)};
   const dossiers=aoa.slice(hi+1).map((r,i)=>[r,rawAoa[hi+1+i]||[]]).filter(([r])=>r[ci.poi]&&!isFooter(r));
-  const ignored=dossiers.filter(([r])=>!keepCaff(r)).length;
+  const ignored=ignoredN=dossiers.filter(([r])=>!keepCaff(r)).length;
   rows=dossiers.filter(([r])=>keepCaff(r)).map(([r,raw])=>({
     raw,
     poi:String(r[ci.poi]).trim(),
@@ -325,6 +346,18 @@ function load(buf){
   $('fmeta').textContent=rows.length+' dossiers'+(ignored?` (${ignored} ignoré${ignored>1?'s':''})`:'')+' · chargé à '+new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});
   $('filebox').hidden=false;$('empty').hidden=true;$('app').hidden=false;
   render();
+  if(window.HISTO&&rows.length){const w=HISTO.record(snapshot());$('fmeta').textContent+=w==='cloud'?' · indicateurs enregistrés':' · indicateurs enregistrés sur cet appareil'}
+}
+
+// Instantané des indicateurs du fichier, daté du jour du fichier (date de téléchargement de l'export)
+function snapshot(){
+  const map=parseMap(mapText),d=fileDate||new Date(),p=n=>String(n).padStart(2,'0');
+  const s={id:d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate()),at:new Date().toISOString(),file:fileName,total:rows.length,ignored:ignoredN,
+    jalons:JALONS.map(j=>({k:j.k,lab:j.lab,num:j.num})),jal:{},soc:{},caff:{}};
+  const inc=(o,k)=>{o[k]=(o[k]||0)+1};
+  rows.forEach(r=>{const soc=map[caffId(r.caffRaw)]||'Non attribué',cl=caffLab(r)||'Caff vide';
+    inc(s.jal,r.jal);inc(s.soc[soc]??={},r.jal);inc((s.caff[cl]??={soc,n:{}}).n,r.jal)});
+  return s;
 }
 
 function parseCom(s){
@@ -437,7 +470,7 @@ $('mOpen').addEventListener('click',()=>{
 function save(wb,name){try{XLSX.writeFile(wb,name,{cellDates:true})}catch(e){$('err').textContent="Le téléchargement a été bloqué par le navigateur."}}
 
 // ---- Événements ----
-function pick(f){if(!f)return;fileName=f.name;const rd=new FileReader();rd.onload=e=>load(new Uint8Array(e.target.result));rd.readAsArrayBuffer(f)}
+function pick(f){if(!f)return;fileName=f.name;fileDate=f.lastModified?new Date(f.lastModified):null;const rd=new FileReader();rd.onload=e=>load(new Uint8Array(e.target.result));rd.readAsArrayBuffer(f)}
 const openFile=()=>$('file').click();
 $('drop').addEventListener('click',openFile);
 $('drop').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openFile()}});
