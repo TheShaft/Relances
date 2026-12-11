@@ -212,7 +212,7 @@ legend{font-weight:600;font-size:13px;color:var(--mute);margin-bottom:6px;paddin
       <div class="toolbar">
         <div><h1 id="title"></h1><div class="meta" id="sub"></div></div>
         <div class="row">
-          <input type="search" id="q" placeholder="Rechercher un dossier…" aria-label="Rechercher">
+          <input type="search" id="q" placeholder="Rechercher dans tous les jalons…" aria-label="Rechercher un dossier dans tous les jalons">
           <button id="foldAll">Tout replier</button><button id="openAll">Tout déplier</button>
         </div>
       </div>
@@ -314,7 +314,7 @@ let mapText=store.get('caffMap')||DEFAULT_MAP;
 // ajoute à une liste déjà enregistrée les caff ajoutés depuis à la liste d'origine
 {const have=parseMapIds(mapText);const add=DEFAULT_MAP.split('\n').filter(l=>!have.has(l.split(';')[0]));if(add.length){mapText=mapText.trimEnd()+'\n'+add.join('\n');store.set('caffMap',mapText)}}
 let collapsed;try{collapsed=new Set(JSON.parse(store.get('collapsed')||'[]'))}catch(e){collapsed=new Set()}
-let HEAD=[],rows=[],current=store.get('jalon')||'',fileName='',ignoredN=0,snapId='',baseMeta='',ignRows=[],lastBlocks={},lastLab='',Q='';
+let HEAD=[],rows=[],current=store.get('jalon')||'',fileName='',ignoredN=0,snapId='',baseMeta='',ignRows=[],lastBlocks={},lastLab='',Q='',qJal='';
 
 // Jalon reconnu par son libellé (ex. « 06 - ATT APD » → APD), le numéro sert seulement à l'ordre des tuiles
 function jalOf(v){
@@ -409,25 +409,31 @@ function parseCom(s){
   return {date:`${m[1]}/${m[2]}/${m[3]}`,age:Math.round((t-d)/864e5),stat:m[4].trim(),det:(m[5]||'').replace(/COM:\s*\(\s*\)/i,'').trim()};
 }
 const hl=s=>{const e=esc(s);if(!Q)return e;const k=esc(Q);const i=e.toLowerCase().indexOf(k);return i<0?e:e.slice(0,i)+'<mark>'+e.slice(i,i+k.length)+'</mark>'+e.slice(i+k.length)};
+const jalLab=k=>JALONS.find(j=>j.k===k)?.lab||k;
 function row(r){
-  const c=parseCom(r.com);
-  if(!c)return `<tr><td class="d">${hl(r.poi)}</td><td class="dt"></td><td class="st"><span class="chip warn">Pas de COML</span></td><td></td></tr>`;
+  const c=parseCom(r.com),j=Q?`<td class="st"><span class="chip">${esc(jalLab(r.jal))}</span></td>`:'';
+  if(!c)return `<tr><td class="d">${hl(r.poi)}</td>${j}<td class="dt"></td><td class="st"><span class="chip warn">Pas de COML</span></td><td></td></tr>`;
   const age=c.age==null?'':`<span class="age${c.age>=30?' old':''}">${c.age<0?'dans '+(-c.age)+' j':c.age===0?"aujourd'hui":'il y a '+c.age+' j'}</span>`;
-  return `<tr><td class="d">${hl(r.poi)}</td><td class="dt">${c.date?esc(c.date)+age:''}</td><td class="st">${c.stat?`<span class="chip">${hl(c.stat)}</span>`:''}</td><td class="det">${hl(c.det)}</td></tr>`;
+  return `<tr><td class="d">${hl(r.poi)}</td>${j}<td class="dt">${c.date?esc(c.date)+age:''}</td><td class="st">${c.stat?`<span class="chip">${hl(c.stat)}</span>`:''}</td><td class="det">${hl(c.det)}</td></tr>`;
 }
 
 function render(){
   if(!rows.length)return;
   const map=parseMap(mapText);
-  const g={};rows.forEach(r=>{(g[r.jal]??=[]).push(r)});
+  Q=$('q').value.trim().toLowerCase();
+  // Recherche : porte sur tous les jalons ; les tuiles donnent le nombre de résultats par jalon et permettent d'affiner
+  const hit=r=>{const soc=map[caffId(r.caffRaw)]||'Non attribué';return norm(r.poi+' '+r.com+' '+r.caffRaw+' '+caffLab(r)+' '+soc+' '+jalLab(r.jal)).includes(norm(Q))};
+  const pool=Q?rows.filter(hit):rows;
+  const g={};pool.forEach(r=>{(g[r.jal]??=[]).push(r)});
   const tiles=JALONS.map(j=>({k:j.k,lab:j.lab,n:(g[j.k]||[]).length}));
   if(!tiles.some(t=>t.k===current))current=tiles[0].k;
-  const total=rows.length;
-  $('tiles').innerHTML=tiles.map(t=>`<button class="tile${t.k===current?' on':''}${t.n?'':' zero'}" data-k="${t.k}" aria-pressed="${t.k===current}"><span class="lab">${esc(t.lab)}</span><span class="n">${t.n}</span><span class="meter"><i style="width:${t.n?Math.max(3,t.n/total*100):0}%"></i></span></button>`).join('');
-  const list=g[current]||[];
-  const lab=tiles.find(t=>t.k===current).lab;
-  Q=$('q').value.trim().toLowerCase();
-  const filt=Q?list.filter(r=>(r.poi+' '+r.com+' '+r.caffRaw).toLowerCase().includes(Q)):list;
+  if(qJal&&!tiles.some(t=>t.k===qJal))qJal='';
+  const total=Math.max(1,pool.length);
+  const sel=Q?qJal:current;
+  const tile=t=>`<button class="tile${t.k===sel?' on':''}${t.n?'':' zero'}" data-k="${t.k}" aria-pressed="${t.k===sel}"><span class="lab">${esc(t.lab)}</span><span class="n">${t.n}</span><span class="meter"><i style="width:${t.n?Math.max(3,t.n/total*100):0}%"></i></span></button>`;
+  $('tiles').innerHTML=(Q?tile({k:'',lab:'Tous les jalons',n:pool.length}):'')+tiles.map(tile).join('');
+  const filt=Q?(qJal?g[qJal]||[]:pool):g[current]||[];
+  const lab=Q?'Recherche « '+$('q').value.trim()+' »'+(qJal?' · '+jalLab(qJal):''):tiles.find(t=>t.k===current).lab;
   const socs={};
   filt.forEach(r=>{
     const id=caffId(r.caffRaw),soc=map[id]||'Non attribué',ck=id||r.caffRaw||'—';
@@ -438,7 +444,8 @@ function render(){
   lastBlocks={};names.forEach(s=>{lastBlocks[s]=Object.values(socs[s].caffs).sort((a,b)=>String(a.id||a.raw).localeCompare(String(b.id||b.raw)))});
   lastLab=lab;
   $('title').textContent=lab;
-  $('sub').textContent=`${filt.length} dossier${filt.length>1?'s':''} · ${names.length} société${names.length>1?'s':''}${Q?' · filtrés':''}`;
+  const nj=new Set(filt.map(r=>r.jal)).size;
+  $('sub').textContent=`${filt.length} dossier${filt.length>1?'s':''} · ${names.length} société${names.length>1?'s':''}${Q?` · ${nj} jalon${nj>1?'s':''}`:''}`;
   $('allXls').disabled=!names.length;
   const max=Math.max(1,...names.map(s=>socs[s].n));
   $('slist').innerHTML=names.length?names.map(s=>`<button class="si" data-go="${sid(s)}" data-soc="${esc(s)}"><span class="sn">${esc(s)}</span><span class="sc">${socs[s].n}</span><span class="meter"><i style="width:${socs[s].n/max*100}%"></i></span></button>`).join(''):'<p class="meta">Aucune société</p>';
@@ -446,8 +453,8 @@ function render(){
     const cs=lastBlocks[s],n=socs[s].n;
     const open=!collapsed.has(s);
     return `<section class="card" id="${sid(s)}"><header class="ch"><h3><button class="tog" aria-expanded="${open}" aria-controls="${sid(s)}-b" data-soc="${esc(s)}"><svg class="chev" width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span><span class="tn">${esc(s)}</span><span class="meta">${n} dossier${n>1?'s':''} · ${cs.length} caff</span></span></button></h3><div class="acts"><button class="mailb" data-soc="${esc(s)}">${ML}Mail</button><button class="xls" data-soc="${esc(s)}">${DL}Excel relance</button></div></header><div id="${sid(s)}-b"${open?'':' hidden'}>`+
-      cs.map(b=>`<div class="cg"><div class="cl">${esc(b.lab||'Caff vide')}<span class="pill">${b.items.length}</span></div><table class="stack"><thead><tr><th>Dossier</th><th>Date COML</th><th>Statut</th><th>Détail</th></tr></thead><tbody>${b.items.map(row).join('')}</tbody></table></div>`).join('')+'</div></section>';
-  }).join(''):`<div class="empty">${Q?'Aucun dossier ne correspond à la recherche.':'Aucun dossier pour ce jalon.'}</div>`;
+      cs.map(b=>`<div class="cg"><div class="cl">${esc(b.lab||'Caff vide')}<span class="pill">${b.items.length}</span></div><table class="stack"><thead><tr><th>Dossier</th>${Q?'<th>Jalon</th>':''}<th>Date COML</th><th>Statut</th><th>Détail</th></tr></thead><tbody>${b.items.map(row).join('')}</tbody></table></div>`).join('')+'</div></section>';
+  }).join(''):`<div class="empty">${Q?'Aucun dossier ne correspond à la recherche, tous jalons confondus.':'Aucun dossier pour ce jalon.'}</div>`;
 }
 
 // ---- Dossiers ignorés ----
@@ -541,11 +548,12 @@ document.addEventListener('dragenter',e=>{if(![...(e.dataTransfer?.types||[])].i
 document.addEventListener('dragleave',()=>{dragN=Math.max(0,dragN-1);if(!dragN)$('ov').hidden=true});
 document.addEventListener('dragover',e=>e.preventDefault());
 document.addEventListener('drop',e=>{e.preventDefault();dragN=0;$('ov').hidden=true;pick(e.dataTransfer?.files[0])});
-$('tiles').addEventListener('click',e=>{const t=e.target.closest('.tile');if(!t)return;current=t.dataset.k;store.set('jalon',current);render()});
+$('tiles').addEventListener('click',e=>{const t=e.target.closest('.tile');if(!t)return;if(Q)qJal=t.dataset.k;else{current=t.dataset.k;store.set('jalon',current)}render()});
 $('slist').addEventListener('click',e=>{const b=e.target.closest('.si');if(!b)return;if(collapsed.has(b.dataset.soc))setOpen(b.dataset.soc,true);const c=$(b.dataset.go);if(c){c.scrollIntoView({behavior:reduce?'auto':'smooth',block:'start'});c.querySelector('.tog')?.focus({preventScroll:true})}});
 $('foldAll').addEventListener('click',()=>{Object.keys(lastBlocks).forEach(s=>setOpen(s,false))});
 $('openAll').addEventListener('click',()=>{Object.keys(lastBlocks).forEach(s=>setOpen(s,true))});
-$('q').addEventListener('input',render);
+$('q').addEventListener('input',()=>{qJal='';render()});
+$('q').addEventListener('keydown',e=>{if(e.key==='Escape'&&$('q').value){$('q').value='';qJal='';render()}});
 function setOpen(s,open){
   open?collapsed.delete(s):collapsed.add(s);
   store.set('collapsed',JSON.stringify([...collapsed]));
