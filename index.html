@@ -154,6 +154,8 @@ legend{font-weight:600;font-size:13px;color:var(--mute);margin-bottom:6px;paddin
 .hd{display:block;font-size:12px;color:var(--mute)}
 .hd.up{color:var(--red);font-weight:600}.hd.dn{color:light-dark(#1a7f45,#4cc283);font-weight:600}
 .hdel{min-height:34px;font-size:13px}
+.hf{display:flex;gap:6px;margin-top:6px}.hfile{min-height:32px;font-size:12.5px;padding:0 10px}
+#hFErr{color:var(--red);font-weight:600;margin:0}#hFErr:empty{display:none}
 .totop{position:fixed;right:max(18px,env(safe-area-inset-right));bottom:max(18px,env(safe-area-inset-bottom));z-index:15;min-height:48px;padding:0 16px;border-radius:999px;background:var(--ink);color:var(--panel);border-color:var(--ink);box-shadow:0 6px 18px rgba(15,20,25,.25)}
 .totop:hover{border-color:var(--red)}
 @media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}.aside{position:static}.slist{flex-direction:row;overflow-x:auto;max-height:none;padding-bottom:4px}.si{width:auto;flex:none;border:1px solid var(--line);grid-template-columns:auto auto}.si .meter{display:none}}
@@ -183,6 +185,7 @@ legend{font-weight:600;font-size:13px;color:var(--mute);margin-bottom:6px;paddin
 <section id="empty" class="band"><div class="wrap">
   <label class="xd0">Date de l'export<input type="date" id="xDate0" required></label>
   <p class="back" id="backBox" hidden><button type="button" id="backApp">Revenir au fichier en cours</button></p>
+  <p class="back"><button type="button" id="lastFile" hidden></button></p>
   <div id="drop" tabindex="0" role="button" aria-label="Choisir ou déposer un fichier Excel">
     <svg width="132" height="104" viewBox="0 0 132 104" aria-hidden="true">
       <ellipse cx="66" cy="98" rx="50" ry="5" fill="currentColor" opacity=".08"/>
@@ -193,7 +196,7 @@ legend{font-weight:600;font-size:13px;color:var(--mute);margin-bottom:6px;paddin
       <rect x="28" y="60" width="20" height="8" rx="2" fill="#e8251a"/><rect x="52" y="60" width="48" height="8" rx="2" fill="#e8251a" opacity=".25"/>
     </svg>
     <h1>Déposez l'export Excel</h1>
-    <p>Les dossiers sont triés par jalon, puis par société et par caff. Le fichier est lu sur votre appareil, rien n'est envoyé.</p>
+    <p>Les dossiers sont triés par jalon, puis par société et par caff. Le fichier est gardé avec l'historique pour pouvoir le rouvrir plus tard.</p>
     <span class="primary" style="display:inline-flex;align-items:center;min-height:42px;padding:0 18px;border-radius:9px;font-weight:600">Choisir un fichier</span>
     <span class="meta">.xlsx, .xls ou .csv</span>
   </div>
@@ -260,7 +263,8 @@ legend{font-weight:600;font-size:13px;color:var(--mute);margin-bottom:6px;paddin
     <header class="mh"><h2 id="hTitle">Historique des indicateurs</h2><button class="x" value="close" aria-label="Fermer"><svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></header>
     <div id="hAcc"></div>
     <div class="row"><select id="hSoc" aria-label="Société"></select><button type="button" id="hXls"><svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v9m0 0-4-4m4 4 4-4M4 16h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Exporter en Excel</button></div>
-    <p class="meta">Une ligne par date d'export, choisie en haut de la page au dépôt du fichier (un nouveau dépôt à la même date remplace la ligne). ▲ / ▼ : écart avec le dépôt d'avant.</p>
+    <p class="meta">Une ligne par date d'export, choisie en haut de la page au dépôt du fichier (un nouveau dépôt à la même date remplace la ligne). ▲ / ▼ : écart avec le dépôt d'avant. « Rouvrir » recharge le fichier déposé ce jour-là.</p>
+    <p id="hFErr" role="alert"></p>
     <div id="hTab"></div>
   </form>
 </dialog>
@@ -314,7 +318,7 @@ let mapText=store.get('caffMap')||DEFAULT_MAP;
 // ajoute à une liste déjà enregistrée les caff ajoutés depuis à la liste d'origine
 {const have=parseMapIds(mapText);const add=DEFAULT_MAP.split('\n').filter(l=>!have.has(l.split(';')[0]));if(add.length){mapText=mapText.trimEnd()+'\n'+add.join('\n');store.set('caffMap',mapText)}}
 let collapsed;try{collapsed=new Set(JSON.parse(store.get('collapsed')||'[]'))}catch(e){collapsed=new Set()}
-let HEAD=[],rows=[],current=store.get('jalon')||'',fileName='',ignoredN=0,snapId='',baseMeta='',ignRows=[],lastBlocks={},lastLab='',Q='',qJal='';
+let fileBuf=null,HEAD=[],rows=[],current=store.get('jalon')||'',fileName='',ignoredN=0,snapId='',baseMeta='',ignRows=[],lastBlocks={},lastLab='',Q='',qJal='';
 
 // Jalon reconnu par son libellé (ex. « 06 - ATT APD » → APD), le numéro sert seulement à l'ordre des tuiles
 function jalOf(v){
@@ -332,7 +336,8 @@ function caffId(c){const s=String(c??'');const m=s.match(/SO-?\s*(\d{2,})/i)||s.
 const norm=x=>String(x??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
 function findCol(head,names){const h=head.map(norm);for(const n of names){const i=h.indexOf(n);if(i>=0)return i}return -1}
 
-function load(buf){
+// at : date de l'export d'un fichier rouvert depuis l'historique (sa ligne existe déjà, on ne la réenregistre pas)
+function load(buf,at){
   $('err').textContent='';
   if(typeof XLSX==='undefined'){$('err').textContent="La bibliothèque de lecture Excel n'a pas pu se charger.";return}
   let wb;try{wb=XLSX.read(buf,{type:'array',cellDates:true})}catch(e){$('err').textContent="Impossible de lire ce fichier.";return}
@@ -369,6 +374,8 @@ function load(buf){
   $('filebox').hidden=false;$('empty').hidden=true;$('app').hidden=false;$('backBox').hidden=true;
   render();
   // date de l'export : celle saisie sur l'écran d'accueil (modifiable ensuite en haut) ; l'accueil repart sur la date du jour pour le fichier suivant
+  fileBuf=buf;
+  if(at){$('xDate').value=at.slice(0,10);$('xDate0').value=todayLocal();snapId=at;$('fmeta').textContent=baseMeta+' · rouvert depuis l\'historique ('+at.slice(0,10).split('-').reverse().join('/')+')';return}
   $('xDate').value=okDate($('xDate0').value)?$('xDate0').value:todayLocal();
   $('xDate0').value=todayLocal();
   snapId='';saveSnap();
@@ -382,7 +389,7 @@ function saveSnap(){
   if(!window.HISTO||!rows.length)return;
   const id=$('xDate').value;if(!okDate(id)||id===snapId)return;
   if(snapId&&snapId!==id)HISTO.remove(snapId);
-  snapId=id;const w=HISTO.record(snapshot(id));
+  snapId=id;const w=HISTO.record(snapshot(id),fileBuf&&{name:fileName,bytes:fileBuf});
   $('fmeta').textContent=baseMeta+' · indicateurs enregistrés au '+id.split('-').reverse().join('/')+(w==='cloud'?'':' (sur cet appareil)');
 }
 // pendant la saisie au clavier, la date passe par des valeurs intermédiaires : on attend la fin de la saisie
@@ -538,6 +545,7 @@ function save(wb,name){try{XLSX.writeFile(wb,name,{cellDates:true})}catch(e){$('
 // ---- Événements ----
 function pick(f){if(!f)return;fileName=f.name;const rd=new FileReader();rd.onload=e=>load(new Uint8Array(e.target.result));rd.readAsArrayBuffer(f)}
 const openFile=()=>$('file').click();
+window.REOPEN=(f,at)=>{fileName=f.name;load(f.bytes,at);scrollTo(0,0)};
 $('drop').addEventListener('click',openFile);
 $('drop').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openFile()}});
 $('change').addEventListener('click',()=>{saveSnap();$('xDate0').value=todayLocal();$('app').hidden=true;$('filebox').hidden=true;$('empty').hidden=false;$('backBox').hidden=false;$('xDate0').focus();scrollTo(0,0)});
