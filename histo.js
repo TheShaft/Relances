@@ -1,7 +1,10 @@
 /* Historique des indicateurs : un instantané par jour de dépôt (nombre de dossiers par jalon, par société, par caff).
    Stockage : Firebase (même projet et même compte que Suivi-dossier, dans users/<uid>/relancesHisto/<AAAA-MM-JJ>)
    avec une copie dans ce navigateur. Sans connexion, les instantanés restent sur l'appareil et partent
-   dans Firebase à la prochaine connexion. */
+   dans Firebase à la prochaine connexion.
+   Fichiers déposés : chaque instantané garde aussi le fichier Excel d'origine, pour le rouvrir ou le retélécharger.
+   Copie dans ce navigateur (IndexedDB) et dans Firebase (users/<uid>/relancesFichiers/<id>, découpé en morceaux
+   dans la sous-collection parts car un document Firestore est limité à 1 Mo). */
 (function () {
   const V = "10.14.1", B = "https://www.gstatic.com/firebasejs/" + V + "/", COL = "relancesHisto", LS = "histo-v1";
   const $ = id => document.getElementById(id);
@@ -31,13 +34,15 @@
         resetPw: e => AU.sendPasswordResetEmail(auth, e),
         set: (p, d) => FS.setDoc(FS.doc(fs, p), d),
         del: p => FS.deleteDoc(FS.doc(fs, p)),
+        get: p => FS.getDoc(FS.doc(fs, p)).then(d => d.exists() ? d.data() : null),
+        bytes: u8 => FS.Bytes.fromUint8Array(u8),
         watch: (p, next, err) => FS.onSnapshot(FS.collection(fs, p), s => next(s.docs.map(d => d.data())), err)
       };
       AU.onAuthStateChanged(auth, u => {
         user = u ? { uid: u.uid, email: u.email } : null;
         state = user ? "in" : "out";
         if (unsub) { unsub(); unsub = null; }
-        if (user) { pushPending(); unsub = fb.watch(full(), fromCloud, e => { console.error(e); paint(); }); }
+        if (user) { pushPending(); pushFiles(); unsub = fb.watch(full(), fromCloud, e => { console.error(e); paint(); }); }
         paint();
       });
     } catch (e) {
@@ -61,13 +66,98 @@
     });
   }
 
+  /* ---------- fichiers déposés ---------- */
+  const FCOL = "relancesFichiers", FLS = "fichiers-pending", CH = 900000;   // morceaux de 900 ko (< 1 Mo par document)
+  let FP; try { FP = JSON.parse(localStorage.getItem(FLS) || "[]"); } catch (e) { FP = []; }
+  if (!Array.isArray(FP)) FP = [];
+  const saveFP = () => { try { localStorage.setItem(FLS, JSON.stringify(FP)); } catch (e) {} };
+  const ffull = id => "users/" + user.uid + "/" + FCOL + "/" + id;
+  const mem = {};   // secours si IndexedDB est indisponible (navigation privée…)
+  let dbP;
+  const idb = () => dbP ??= new Promise((res, rej) => {
+    const r = indexedDB.open("relances-fichiers", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("f", { keyPath: "id" });
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+  const tx = (mode, fn) => idb().then(db => new Promise((res, rej) => {
+    const t = db.transaction("f", mode), rq = fn(t.objectStore("f"));
+    t.oncomplete = () => res(rq.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
+  }));
+  const fPut = f => tx("readwrite", st => st.put(f)).catch(e => console.error(e));
+  const fGet = id => mem[id] ? Promise.resolve(mem[id]) : tx("readonly", st => st.get(id)).catch(() => undefined);
+  const fDel = id => { delete mem[id]; return tx("readwrite", st => st.delete(id)).catch(() => {}); };
+  const gz = (u8, S) => new Response(new Blob([u8]).stream().pipeThrough(new S("gzip"))).arrayBuffer().then(b => new Uint8Array(b));
+
+  async function upFile(id) {
+    const f = await fGet(id); if (!f) return;
+    let b = f.bytes, z = 0;
+    if (typeof CompressionStream !== "undefined") { try { const c = await gz(b, CompressionStream); if (c.length < b.length) { b = c; z = 1; } } catch (e) {} }
+    const base = ffull(id), old = await fb.get(base).catch(() => null), n = Math.max(1, Math.ceil(b.length / CH));
+    for (let i = 0; i < n; i++) await fb.set(base + "/parts/" + i, { b: fb.bytes(b.subarray(i * CH, (i + 1) * CH)) });
+    await fb.set(base, { name: f.name, at: f.at, size: f.size, n, z });
+    if (old) for (let i = n; i < old.n; i++) await fb.del(base + "/parts/" + i);
+  }
+  async function delFile(id) {
+    const base = ffull(id), old = await fb.get(base);
+    if (!old) return;
+    await fb.del(base);
+    for (let i = 0; i < old.n; i++) await fb.del(base + "/parts/" + i);
+  }
+  let fBusy = false;
+  async function pushFiles() {
+    if (!user || fBusy) return;
+    fBusy = true;
+    while (user && FP.length) {
+      const o = FP[0];
+      try { await (o.op === "put" ? upFile(o.id) : delFile(o.id)); } catch (e) { console.error(e); break; }
+      FP.shift(); saveFP(); paintAccount();
+    }
+    fBusy = false;
+  }
+  addEventListener("online", () => { pushPending(); pushFiles(); });
+  // les opérations sur les fichiers passent l'une après l'autre (un changement de date = suppression puis ajout)
+  let fq = Promise.resolve();
+  const queue = fn => { fq = fq.then(fn).catch(e => console.error(e)).then(() => { saveFP(); pushFiles(); paint(); }); };
+
+  // Fichier d'un dépôt : sur cet appareil, sinon dans Firebase (puis gardé sur l'appareil)
+  async function getFile(id) {
+    const f = await fGet(id);
+    if (f) return f;
+    if (!user) throw new Error(state === "out" ? "Connecte-toi (bouton Historique) pour récupérer ce fichier depuis Firebase." : "Fichier introuvable sur cet appareil.");
+    const base = ffull(id), m = await fb.get(base);
+    if (!m) throw new Error("Fichier introuvable : il est peut-être encore en attente d'envoi sur un autre appareil.");
+    const parts = await Promise.all(Array.from({ length: m.n }, (_, i) => fb.get(base + "/parts/" + i)));
+    if (parts.some(p => !p)) throw new Error("Fichier incomplet dans Firebase.");
+    const chunks = parts.map(p => p.b.toUint8Array()), b = new Uint8Array(chunks.reduce((a, c) => a + c.length, 0));
+    chunks.reduce((o, c) => (b.set(c, o), o + c.length), 0);
+    const g = { id, name: m.name, at: m.at, size: m.size, bytes: m.z ? await gz(b, DecompressionStream) : b };
+    fPut(g);
+    return g;
+  }
+  function download(f) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([f.bytes]));
+    a.download = f.name || "export.xlsx";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  }
+
   /* ---------- API utilisée par la page ---------- */
-  function record(s) {
+  // file : { name, bytes } du fichier déposé, gardé avec l'instantané
+  function record(s, file) {
+    if (file) {
+      s.f = 1;
+      const f = { id: s.id, name: file.name, at: s.at, size: file.bytes.length, bytes: file.bytes };
+      mem[s.id] = f;
+      queue(async () => { await fPut(f); FP.push({ op: "put", id: s.id }); });
+    }
     L.snaps[s.id] = s; addPending(s.id); saveL(); pushPending(); paint();
     return user ? "cloud" : "local";
   }
   function remove(id) {
+    const had = L.snaps[id] && L.snaps[id].f;
     delete L.snaps[id]; addPending(id); saveL(); pushPending(); paint();
+    if (had) queue(async () => { await fDel(id); FP.push({ op: "del", id }); });
   }
 
   /* ---------- affichage ---------- */
@@ -97,7 +187,7 @@
     if (state === "load") { b.innerHTML = `<p class="meta">Connexion à Firebase…</p>`; return; }
     if (state === "off") { b.innerHTML = `<p class="meta">Firebase injoignable : l'historique est gardé dans ce navigateur seulement.</p>`; return; }
     if (state === "in") {
-      const n = L.pending.length;
+      const n = L.pending.length + FP.length;
       b.innerHTML = `<div class="row"><span class="meta">Synchronisé avec ${esc(user.email)}${n ? ` · ${n} en attente d'envoi` : ""}</span><button type="button" id="hOut">Se déconnecter</button></div>`;
       $("hOut").onclick = () => fb.signOut();
       return;
@@ -121,8 +211,14 @@
     };
   }
 
+  function paintLast() {
+    const b = $("lastFile"); if (!b) return;
+    const s = list().find(x => x.f);
+    b.hidden = !s;
+    if (s) { b.dataset.id = s.id; b.textContent = "Rouvrir le dernier fichier : " + (s.file || "export") + " (" + frDate(s.id) + ")"; }
+  }
   function paint() {
-    paintAccount();
+    paintAccount(); paintLast();
     const dlg = $("histo"); if (!dlg || !dlg.open) return;
     const snaps = list(), sel = $("hSoc"), soc = sel.value;
     const socs = [...new Set(snaps.flatMap(s => Object.keys(s.soc || {})))].sort((a, b) => a.localeCompare(b, "fr"));
@@ -132,7 +228,8 @@
     const J = cols(snaps);
     const rowsH = snaps.map((s, i) => {
       const c = counts(s, sel.value), p = snaps[i + 1] && counts(snaps[i + 1], sel.value);
-      return `<tr><td class="d">${frDate(s.id)}<span class="age">${esc(s.file || "")}</span></td><td class="hn"><b>${c.total}</b>${delta(c.total, p && p.total)}</td>` +
+      const fb_ = s.f ? `<span class="hf"><button type="button" class="hfile" data-act="open" data-id="${s.id}">Rouvrir</button><button type="button" class="hfile" data-act="dl" data-id="${s.id}" aria-label="Télécharger le fichier du ${frDate(s.id)}">Télécharger</button></span>` : "";
+      return `<tr><td class="d">${frDate(s.id)}<span class="age">${esc(s.file || "")}</span>${fb_}</td><td class="hn"><b>${c.total}</b>${delta(c.total, p && p.total)}</td>` +
         (sel.value ? "" : `<td class="hn">${s.ignored ?? "—"}${s.ignored != null && snaps[i + 1] && snaps[i + 1].ignored != null ? delta(s.ignored, snaps[i + 1].ignored) : ""}</td>`) +
         J.map(j => { const v = c.n[j.k] || 0; return `<td class="hn">${v}${delta(v, p && (p.n[j.k] || 0))}</td>`; }).join("") +
         `<td><button type="button" class="hdel" data-id="${s.id}" aria-label="Supprimer le ${frDate(s.id)}">Supprimer</button></td></tr>`;
@@ -164,13 +261,28 @@
     $("hSoc").addEventListener("change", paint);
     $("hXls").addEventListener("click", exportXls);
     $("hTab").addEventListener("click", e => {
+      const h = e.target.closest(".hfile");
+      if (h) { useFile(h.dataset.id, h.dataset.act, h); return; }
       const b = e.target.closest(".hdel"); if (!b) return;
       if (b.dataset.sure) { remove(b.dataset.id); return; }
       b.dataset.sure = "1"; b.textContent = "Confirmer"; b.classList.add("primary");
       setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = "Supprimer"; b.classList.remove("primary"); } }, 5000);
     });
+    $("lastFile").addEventListener("click", e => useFile(e.currentTarget.dataset.id, "open", e.currentTarget));
     paint();
   });
+  // Rouvre le fichier dans la page (window.REOPEN, défini par la page) ou le télécharge
+  function useFile(id, act, btn) {
+    const err = $("hFErr"), t = btn.textContent;
+    err.textContent = ""; btn.disabled = true; btn.textContent = "Chargement…";
+    getFile(id).then(f => {
+      if (act === "dl") download(f);
+      else { if ($("histo").open) $("histo").close(); window.REOPEN(f, id); }
+    }, x => {
+      err.textContent = x.message || "Impossible de récupérer ce fichier.";
+      if (!$("histo").open) { $("histo").showModal(); paint(); }
+    }).finally(() => { btn.disabled = false; btn.textContent = t; paintLast(); });
+  }
 
   window.HISTO = { record, remove };
 })();
